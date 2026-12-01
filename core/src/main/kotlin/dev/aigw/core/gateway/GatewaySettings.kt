@@ -35,6 +35,14 @@ data class GatewaySettings(
     val onlyUsableModels: Boolean = false,
     /** token 预刷新窗口（秒）：临期多久内才刷新。 */
     val refreshSkewSeconds: Long = 300L,
+    /**
+     * 自动续期间隔（分钟）：闲置账号每隔这么久主动刷新一次凭证，0 表示关闭。
+     *
+     * 与 [refreshSkewSeconds] 分工不同：后者只在**有请求**时决定「临期多久内要刷」，
+     * 账号长期没人用时永远触发不到；本项由后台巡检按固定间隔把所有账号轮一遍，
+     * 让 refresh_token 在闲置期也持续轮换，不至于放着放着就失效。
+     */
+    val autoRenewMinutes: Int = DEFAULT_AUTO_RENEW_MINUTES,
     /** 单次请求最多换号次数。 */
     val maxRotate: Int = 3,
     /** 详细日志：记录每次调用的请求/转发/发送/返回全链路原文，用于排查 503 类问题；会增加存储占用。 */
@@ -56,6 +64,7 @@ data class GatewaySettings(
         addProperty("corsAllowedOrigins", corsAllowedOrigins)
         addProperty("onlyUsableModels", onlyUsableModels)
         addProperty("refreshSkewSeconds", refreshSkewSeconds)
+        addProperty("autoRenewMinutes", autoRenewMinutes)
         addProperty("maxRotate", maxRotate)
         addProperty("verboseLogging", verboseLogging)
         addProperty("logRetentionDays", logRetentionDays)
@@ -72,9 +81,18 @@ data class GatewaySettings(
         const val MIN_RETENTION_DAYS = 1
         const val MAX_RETENTION_DAYS = 3650
 
+        /** 自动续期默认间隔：6 小时。 */
+        const val DEFAULT_AUTO_RENEW_MINUTES = 360
+
+        /** 自动续期上限：7 天（再长就和「闲置」没区别了）。 */
+        const val MAX_AUTO_RENEW_MINUTES = 7 * 24 * 60
+
         const val DEFAULT_REQUEST_LOG_CAPACITY = 300
         const val MIN_REQUEST_LOG_CAPACITY = 50
         const val MAX_REQUEST_LOG_CAPACITY = 5000
+
+        /** 自动续期间隔夹回 [0, MAX_AUTO_RENEW_MINUTES]；0 表示关闭。 */
+        fun clampAutoRenewMinutes(minutes: Int): Int = minutes.coerceIn(0, MAX_AUTO_RENEW_MINUTES)
 
         fun clampRequestLogCapacity(value: Int): Int =
             value.coerceIn(MIN_REQUEST_LOG_CAPACITY, MAX_REQUEST_LOG_CAPACITY)
@@ -99,6 +117,7 @@ data class GatewaySettings(
                 corsAllowedOrigins = obj.strOr("corsAllowedOrigins", defaults.corsAllowedOrigins),
                 onlyUsableModels = obj.boolOr("onlyUsableModels", defaults.onlyUsableModels),
                 refreshSkewSeconds = clampRefreshSkew(obj.longOr("refreshSkewSeconds", defaults.refreshSkewSeconds)),
+                autoRenewMinutes = clampAutoRenewMinutes(obj.intOr("autoRenewMinutes", defaults.autoRenewMinutes)),
                 maxRotate = obj.intOr("maxRotate", defaults.maxRotate),
                 verboseLogging = obj.boolOr("verboseLogging", defaults.verboseLogging),
                 callLoggingEnabled = obj.boolOr("callLoggingEnabled", defaults.callLoggingEnabled),

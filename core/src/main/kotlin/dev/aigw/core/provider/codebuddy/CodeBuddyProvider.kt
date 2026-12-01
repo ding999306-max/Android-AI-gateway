@@ -69,6 +69,10 @@ class CodeBuddyProvider internal constructor(
 ) : Provider, DeviceCodeSupport, dev.aigw.core.provider.RegionAwareSupport {
 
     override val id: String = ID
+
+    /** 支持主动续期（闲置账号也定期轮换凭证，见 AutoRenew）。 */
+    override val supportsCredentialRefresh: Boolean get() = true
+
     override val displayName: String = "WorkBuddy"
     override val authKind: AuthKind = AuthKind.DEVICE_CODE
     override val capabilities: Set<ProviderCapability> = setOf(

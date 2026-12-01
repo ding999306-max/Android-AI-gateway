@@ -40,6 +40,9 @@ fun ApiSettingsScreen(state: AppUiState, viewModel: AppViewModel, onBack: () -> 
         mutableStateOf(settings.refreshSkewSeconds.toString())
     }
     var maxRotate by remember(settings.maxRotate) { mutableStateOf(settings.maxRotate.toString()) }
+    var autoRenewMinutes by remember(settings.autoRenewMinutes) {
+        mutableStateOf(settings.autoRenewMinutes.toString())
+    }
     var corsOrigins by remember(settings.corsAllowedOrigins) { mutableStateOf(settings.corsAllowedOrigins) }
 
     PageScaffold(
@@ -191,14 +194,39 @@ fun ApiSettingsScreen(state: AppUiState, viewModel: AppViewModel, onBack: () -> 
         }
 
         SectionCard(enterIndex = 6) {
+            SectionLabel("自动续期")
+            OutlinedTextField(
+                value = autoRenewMinutes,
+                onValueChange = { autoRenewMinutes = it.filter(Char::isDigit).take(5) },
+                label = { Text("巡检间隔（分钟）") },
+                supportingText = {
+                    Text("闲置账号每隔这么久主动刷新一次凭证，0 = 关闭，默认 ${GatewaySettings.DEFAULT_AUTO_RENEW_MINUTES}")
+                },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "网关在后台运行时按此间隔把所有账号的凭证轮一遍，让 refresh_token 闲置期间也持续有效；" +
+                    "账号长期不用时的有效期问题就靠它兜住。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        SectionCard(enterIndex = 7) {
             OutlineActionButton("保存") {
                 val parsed = port.toIntOrNull()
                 val parsedRotate = maxRotate.toIntOrNull()
                 val parsedSkew = refreshSkew.toLongOrNull()
+                val parsedRenew = autoRenewMinutes.toIntOrNull()
                 when {
                     parsed == null || parsed !in 1024..65535 -> viewModel.notice("端口需要在 1024~65535 之间")
                     parsedSkew == null -> viewModel.notice("预刷新窗口需要填数字（0~3600 秒）")
                     parsedRotate == null || parsedRotate !in 1..10 -> viewModel.notice("换号次数需要在 1~10 之间")
+                    parsedRenew == null || parsedRenew !in 0..GatewaySettings.MAX_AUTO_RENEW_MINUTES ->
+                        viewModel.notice("自动续期间隔需要在 0~${GatewaySettings.MAX_AUTO_RENEW_MINUTES} 分钟之间（0 = 关闭）")
                     else -> {
                         viewModel.updateSettings(
                             settings.copy(
@@ -206,6 +234,7 @@ fun ApiSettingsScreen(state: AppUiState, viewModel: AppViewModel, onBack: () -> 
                                 apiKey = apiKey.trim(),
                                 refreshSkewSeconds = GatewaySettings.clampRefreshSkew(parsedSkew),
                                 maxRotate = parsedRotate,
+                                autoRenewMinutes = GatewaySettings.clampAutoRenewMinutes(parsedRenew),
                                 corsAllowedOrigins = corsOrigins.trim(),
                             ),
                         )

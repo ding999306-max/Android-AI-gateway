@@ -95,6 +95,14 @@ interface Provider {
 
     val capabilities: Set<ProviderCapability> get() = emptySet()
 
+    /**
+     * 是否支持「主动续期凭证」（实现了 [refreshAccount]，且账号里带可轮换的 refresh_token）。
+     *
+     * 自动续期巡检只挑声明为 true 的 provider：没有刷新能力的账号每轮空跑一遍没有意义，
+     * 还会在日志里堆一堆「未到续期窗口」。
+     */
+    val supportsCredentialRefresh: Boolean get() = false
+
     /** 模型目录；无账号或拉取失败时返回空列表。 */
     fun listModels(account: ProviderAccount?): ProviderModelCatalogView
 

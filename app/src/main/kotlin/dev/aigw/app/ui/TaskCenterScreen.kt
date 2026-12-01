@@ -100,7 +100,7 @@ fun TaskCenterScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                text = "网关服务运行时每天首次巡检自动签到（全部成功当天不再跑，部分失败 1 小时后重试）；试跑会立即走一遍完整链路，结果写进日志页。",
+                text = "每次打开应用都会强制签到一遍（上游已签到则回「今日已签到」，不会重复领奖）；网关在后台运行时每天也会巡检一次，部分失败 1 小时后重试。试跑会立即走一遍完整链路，结果写进日志页。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -109,6 +109,25 @@ fun TaskCenterScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("试跑一次自动签到（今天已签到也安全）")
+            }
+
+            SectionLabel("自动续期")
+            Text(
+                text = viewModel.autoRenewStatusText(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = "网关运行时按「接入设置」里的间隔，把支持续期的账号（Trae / WorkBuddy / 小浣熊 / ChatGPT / Antigravity）" +
+                    "凭证统一轮一遍，让闲置不用的账号也不至于放着放着就失效；间隔填 0 可关闭。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(
+                onClick = { viewModel.runAutoRenewSelfTest() },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("立即巡检一次自动续期")
             }
 
             // 把「哪些供应商会被执行」写清楚：没接口的供应商不会进流程，

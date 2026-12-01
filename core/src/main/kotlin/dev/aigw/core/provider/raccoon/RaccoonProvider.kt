@@ -67,6 +67,10 @@ class RaccoonProvider(
 ) : Provider, WebLoginSupport {
 
     override val id: String = ID
+
+    /** 支持主动续期（闲置账号也定期轮换凭证，见 AutoRenew）。 */
+    override val supportsCredentialRefresh: Boolean get() = true
+
     override val displayName: String = "小浣熊"
     override val authKind: AuthKind = AuthKind.WEBVIEW_CALLBACK
     override val capabilities: Set<ProviderCapability> =

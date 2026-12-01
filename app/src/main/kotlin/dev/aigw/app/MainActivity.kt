@@ -81,6 +81,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -202,6 +206,16 @@ private fun AppRoot(viewModel: AppViewModel, state: AppUiState) {
     val hazeState = remember { HazeState() }
     // 拿在组合上下文里，不能在 LaunchedEffect 的挂起体里调 @Composable
     val context = LocalContext.current
+    // 每次进入前台（打开应用 / 从后台切回）都强制跑一遍批量签到：
+    // 用户要的是「开 app 就签」，不再等「今天是否已跑过」。节流在 ViewModel 里。
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) viewModel.runAutoCheckinOnLaunch()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     LaunchedEffect(Unit) {
         if (!crashChecked) {
             crashChecked = true

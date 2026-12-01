@@ -67,6 +67,10 @@ class AntigravityProvider(
 ) : Provider, LoopbackOAuthSupport, dev.aigw.core.provider.ConversationalTranscriber {
 
     override val id: String = ID
+
+    /** 支持主动续期（闲置账号也定期轮换凭证，见 AutoRenew）。 */
+    override val supportsCredentialRefresh: Boolean get() = true
+
     override val displayName: String = "Antigravity"
     override val authKind: AuthKind = AuthKind.OAUTH_LOOPBACK
 

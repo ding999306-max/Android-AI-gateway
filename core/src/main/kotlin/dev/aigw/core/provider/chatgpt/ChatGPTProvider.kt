@@ -43,6 +43,10 @@ class ChatGPTProvider(
 ) : Provider, LoopbackOAuthSupport {
 
     override val id: String get() = ChatGPTConstants.ID
+
+    /** 支持主动续期（闲置账号也定期轮换凭证，见 AutoRenew）。 */
+    override val supportsCredentialRefresh: Boolean get() = true
+
     override val displayName: String get() = ChatGPTConstants.DISPLAY_NAME
     override val authKind: AuthKind get() = AuthKind.OAUTH_LOOPBACK
 

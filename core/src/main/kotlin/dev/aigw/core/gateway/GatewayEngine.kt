@@ -82,6 +82,11 @@ data class CreditRefreshResult(
 data class BatchTarget(val providerId: String, val uid: String)
 
 /**
+ * 自动续期巡检的目标：按 (供应商, uid) 定位一个账号，[label] 只用于日志与回执展示。
+ */
+data class RenewTarget(val providerId: String, val uid: String, val label: String)
+
+/**
  * 批量动作中单个账号的结果。
  *
  * 用结构化对象逐个带回，调用方才能「成功 N 个 / 失败 M 个 + 失败逐条原因」地展示，
@@ -1203,6 +1208,76 @@ class GatewayEngine(
         },
         log = { log(it) },
     )
+
+    /**
+     * 自动续期的闸门。与 [autoCheckin] 一样全引擎只有一个实例：服务节拍与冷启动共用，CAS 防重入。
+     *
+     * 间隔读设置 [GatewaySettings.autoRenewMinutes]（0 = 关闭），所以改设置下一拍即生效，
+     * 不必重启服务。
+     */
+    val autoRenew = AutoRenew(
+        store = store,
+        nowMillis = nowMillis,
+        intervalMs = { settings().autoRenewMinutes.coerceAtLeast(0) * 60_000L },
+        selectTargets = { renewTargets() },
+        execute = { targets -> performRenewAll(targets) },
+        log = { log(it) },
+    )
+
+    /**
+     * 自动续期的刷新窗口：取巡检间隔的两倍（最少半小时）。
+     *
+     * 这样「寿命短于两个间隔」的 token 每次巡检都会落在窗口内被续上，不会出现
+     * 「刚好在两拍之间过期」的缝。刻意不复用 [GatewaySettings.refreshSkewSeconds]：
+     * 那个值被「按请求刷新」约束在 1 小时内，拿来当巡检窗口会漏掉长寿命 token。
+     */
+    private fun autoRenewSkewSeconds(): Long {
+        val intervalSeconds = settings().autoRenewMinutes.coerceAtLeast(0) * 60L
+        return maxOf(intervalSeconds * 2, 1800L)
+    }
+
+    /** 选出所有声明支持主动续期的供应商名下的全部账号。 */
+    private fun renewTargets(): List<RenewTarget> =
+        registry.all()
+            .filter { it.supportsCredentialRefresh }
+            .flatMap { provider ->
+                pool.accounts(provider.id).map { account ->
+                    RenewTarget(provider.id, account.uid, account.nickname.ifEmpty { account.uid })
+                }
+            }
+
+    /**
+     * 逐个账号续期。任何单个账号的异常只记在该条回执里，不影响其它账号。
+     *
+     * 返回 null 表示「没到续期窗口 / 没有 refresh_token」，属于正常跳过；
+     * 返回新账号表示 token 轮换，必须立刻落盘（refresh_token 轮换后旧值即作废）。
+     */
+    private fun performRenewAll(targets: List<RenewTarget>): List<AutoRenewResult> {
+        val skew = autoRenewSkewSeconds()
+        return targets.map { target ->
+            val provider = registry.get(target.providerId)
+            val account = provider?.let { pool.account(it.id, target.uid) }
+            if (provider == null || account == null) {
+                AutoRenewResult(target.label, ok = false, message = "账号已不存在")
+            } else {
+                try {
+                    val refreshed = provider.refreshAccount(account, skew)
+                    if (refreshed != null) {
+                        pool.saveAccount(refreshed)
+                        AutoRenewResult(target.label, ok = true, message = "凭证已续期", changed = true)
+                    } else {
+                        AutoRenewResult(target.label, ok = true, message = "未到续期窗口", changed = false)
+                    }
+                } catch (e: Exception) {
+                    AutoRenewResult(
+                        target.label,
+                        ok = false,
+                        message = e.message ?: (e::class.simpleName ?: "续期失败"),
+                    )
+                }
+            }
+        }
+    }
 
     /**
      * 这个账号是否适用该批量动作（供应商自报，默认适用）。

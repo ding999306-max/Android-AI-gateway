@@ -522,11 +522,14 @@ class AppViewModel(
         maybeAutoResume()
         // 自动检查更新：默认开启，每天最多一次，失败静默
         maybeAutoCheckUpdate()
-        // 冷启动也判一次每日签到：被 force-stop 清掉粘性服务时，服务节拍可能整天都没机会跑。
-        // 与 GatewayService 侧的巡检共用同一个引擎实例，CAS + 台账保证不会重复。
+        // 打开应用就签到：不等「今天是否已跑过」，直接强制跑一遍批量签到，
+        // 只要用户开一次 app 就确保拿到当天额度（上游对已签到账号回「今日已签到」，不会重复领奖）。
+        runAutoCheckinOnLaunch()
+        // 冷启动同样判一次自动续期：进程被 force-stop 后，前台服务的节拍可能长期缺席，
+        // 一打开应用就让闲置账号的凭证先续上一轮，别等到用户真要发请求时才想起它。
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
-                val auto = engine.autoCheckin
+                val auto = engine.autoRenew
                 if (auto.shouldRun()) auto.tick()
             }
         }
@@ -1610,6 +1613,71 @@ class AppViewModel(
         }
     }
 
+    /** 「开 app 就签」的节流时刻：挡住旋转 / 多窗口重建这类重复 ON_START。 */
+    @Volatile
+    private var lastLaunchCheckinAt = 0L
+
+    /**
+     * 打开应用即自动批量签到。
+     *
+     * 与后台每日巡检不同：这里**不看**「今天是否已跑过」，每次进入前台都强制跑一遍，
+     * 这样用户开一次 app 就确保拿到当天额度。上游对已签到账号回「今日已签到」（ok=true），
+     * 不会重复领奖；[dev.aigw.core.gateway.AutoCheckin] 内部 CAS 保证同一时刻只有一轮在执行。
+     * [LAUNCH_CHECKIN_THROTTLE_MS] 只用来吸收配置变化导致的一次性重复触发。
+     */
+    fun runAutoCheckinOnLaunch() {
+        val now = System.currentTimeMillis()
+        if (now - lastLaunchCheckinAt < LAUNCH_CHECKIN_THROTTLE_MS) return
+        lastLaunchCheckinAt = now
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { engine.autoCheckin.tick(force = true) }
+                .onSuccess { report ->
+                    if (report.targetCount > 0) engine.requestLog.info("打开应用自动签到：${report.summary()}")
+                }
+        }
+    }
+
+    /** 自动续期的状态一句话（任务中心展示用）。 */
+    fun autoRenewStatusText(): String {
+        val minutes = engine.settings().autoRenewMinutes
+        if (minutes <= 0) return "自动续期已关闭（可在「接入设置」里开启）"
+        val auto = engine.autoRenew
+        val last = auto.lastSuccessAt()
+        if (last <= 0L) return "尚未续期过，服务运行时下一拍就会执行"
+        return "上次续期：${describeRelative(last)}；下次约 ${describeRelative(auto.nextDueAt())}"
+    }
+
+    /**
+     * 立即巡检一次自动续期（手动验证用）。
+     *
+     * [force] 跳过间隔与失败退避，但**不**跳过并发重入；续期本身是幂等的
+     * （未到窗口的账号只回「未到续期窗口」，不会重复换 token 之外做任何事），
+     * 因此随时点都安全。结果写进日志页留存。
+     */
+    fun runAutoRenewSelfTest() {
+        viewModelScope.launch {
+            val report = withContext(Dispatchers.IO) { engine.autoRenew.tick(force = true) }
+            _state.value = _state.value.copy(notice = report.summary())
+            engine.requestLog.info("自动续期试跑：${report.summary()}")
+            report.messages.forEach { engine.requestLog.info("自动续期试跑 · $it") }
+            refresh()
+        }
+    }
+
+    /** 把时间点说成「x 分钟前 / x 小时后」这类人话。 */
+    private fun describeRelative(epochMillis: Long): String {
+        if (epochMillis <= 0L) return "立即"
+        val diff = epochMillis - System.currentTimeMillis()
+        val abs = kotlin.math.abs(diff)
+        val text = when {
+            abs < 60_000L -> "不到 1 分钟"
+            abs < 3_600_000L -> "${abs / 60_000L} 分钟"
+            abs < 86_400_000L -> "${abs / 3_600_000L} 小时"
+            else -> "${abs / 86_400_000L} 天"
+        }
+        return if (diff >= 0) "$text 后" else "$text 前"
+    }
+
     /**
      * 对所有支持任务的账号批量执行任务（Loomy 的新手任务、WorkBuddy 成长中心）。
      *
@@ -2192,3 +2260,6 @@ class AppViewModel(
         }
     }
 }
+
+/** 「打开应用就签到」的最小间隔：同一秒内旋转屏幕、多窗口重建会连发两次 ON_START。 */
+private const val LAUNCH_CHECKIN_THROTTLE_MS = 60_000L

@@ -96,6 +96,7 @@ class GatewayService : Service() {
                 // shouldRun 是纯内存快路径（读台账 + 比日期），绝大多数轮次在这里就返回，
                 // 连线程都不必起；真要执行时另起线程，绝不占住探活线程去等上游。
                 maybeRunAutoCheckin()
+                maybeRunAutoRenew()
                 probing = false
                 watchdogHandler.post {
                     if (active && !watchdog.gaveUp) scheduleNextTick()
@@ -231,11 +232,28 @@ class GatewayService : Service() {
         }.onFailure { Log.w(TAG, "自动签到闸门异常：${it.message}") }
     }
 
+    /**
+     * 自动续期：与每日签到共用同一个 30 秒节拍，但按「用户设置的间隔」判定（默认 6 小时）。
+     *
+     * 判定是纯内存快路径；真要执行时另起线程，绝不占住探活线程去等上游 OAuth。
+     * [dev.aigw.core.gateway.AutoRenew] 内部用 CAS 防并发重入，多入口调用可以并存。
+     */
+    private fun maybeRunAutoRenew() {
+        runCatching {
+            val auto = applicationContext.gatewayEngine.autoRenew
+            if (!auto.shouldRun()) return
+            Thread({
+                runCatching { auto.tick() }.onFailure { Log.w(TAG, "自动续期巡检异常：${it.message}") }
+            }, "gateway-auto-renew").start()
+        }.onFailure { Log.w(TAG, "自动续期闸门异常：${it.message}") }
+    }
+
     private fun startWatchdog() {
         if (active) return
         active = true
         watchdogHandler.removeCallbacks(watchdogTick)
         maybeRunAutoCheckin()
+        maybeRunAutoRenew()
         watchdogHandler.postDelayed(watchdogTick, WATCHDOG_INTERVAL_MS)
     }
 
