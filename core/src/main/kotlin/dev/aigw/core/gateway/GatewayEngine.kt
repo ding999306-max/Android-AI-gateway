@@ -1221,6 +1221,9 @@ class GatewayEngine(
         intervalMs = { settings().autoRenewMinutes.coerceAtLeast(0) * 60_000L },
         selectTargets = { renewTargets() },
         execute = { targets -> performRenewAll(targets) },
+        // 台账与时隙都以「供应商 + uid」为键：昵称会变、顺序会变，只有这个稳定。
+        keyOf = { target -> "${target.providerId}/${target.uid}" },
+        slotOf = { target -> AutoRenew.slotOfKey("${target.providerId}/${target.uid}") },
         log = { log(it) },
     )
 
