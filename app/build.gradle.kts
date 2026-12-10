@@ -83,6 +83,14 @@ android {
     // 不指定的话 testReleaseUnitTest 根本不存在，CI 那步会 Task not found。
     testBuildType = "release"
 
+    // 只出 arm64-v8a：用户只在自己的 ARM64 手机上装，universal 包会白塞
+    // armeabi-v7a/x86/x86_64 三份 .so，体积和下载时间都翻倍。
+    defaultConfig {
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
+    }
+
     packaging {
         resources.excludes += setOf(
             "/META-INF/{AL2.0,LGPL2.1}",

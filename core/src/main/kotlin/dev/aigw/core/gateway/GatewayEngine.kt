@@ -445,6 +445,10 @@ class GatewayEngine(
     init {
         registerBuiltinProviders(this)
         reloadCustomProviders()
+        // 老账号补手机号：phone 是后加字段，存量账号的落盘数据里没有，
+        // 不补的话卡片上永远少一行（只有重新登录才会重写）。这里只在启动时补一次，
+        // 纯本地解凭证、不发请求，失败忽略。
+        runCatching { pool.backfillPhone { account -> registry.get(account.providerId)?.phoneOf(account).orEmpty() } }
         migrateLegacyProxyExclusions()
         installProxy()
         sanitizer.reloadPipeline(securitySettings.extraWords)
@@ -923,9 +927,13 @@ class GatewayEngine(
         val account = pool.account(providerId, uid)
             ?: return CreditRefreshResult(providerId, uid, "", 0, false, "账号不存在")
         val info: CreditInfo = try {
-            // 额度刷新本身不保鲜：动作/对话成功后都会紧接着刷一次额度，这里再保鲜会让同一次动作多打一轮刷新端点，
-            // 而「刷新额度」按钮所在的页面随后会走 creditPacks/pointsBills（它们会保鲜）。
-            provider.creditInfo(account)
+            // 刷新额度也必须先按需保鲜：用户可能只点额度按钮，不能依赖后续进入明细页。
+            // provider 会检查到期时间并复用并发刷新结果，有效凭证不会重复请求续期接口。
+            // 轮换后先同步落盘再查额度；失败直接走异常回执，不拿过期 token 制造第二个 401。
+            val current = provider.refreshAccount(account, settings.refreshSkewSeconds)?.also {
+                pool.saveAccount(it)
+            } ?: account
+            provider.creditInfo(current)
                 ?: return CreditRefreshResult(providerId, uid, account.nickname, 0, false, "该供应商不支持额度刷新")
         } catch (e: Exception) {
             // 与「provider 自己报 known=false」保持一致：刷新失败不能把旧值继续当最新值展示

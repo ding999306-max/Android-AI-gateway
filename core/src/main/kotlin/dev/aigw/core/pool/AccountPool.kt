@@ -46,6 +46,8 @@ data class AccountStatus(
      * 另一个账号身上，「优先」标就会带着跑。这里比的是「实际位置 vs 默认位置」。
      */
     val raised: Boolean = false,
+    /** 登录手机号（仅展示用，区分同供应商的多个账号）；空串表示未知。 */
+    val phone: String = "",
 ) {
     val usable: Boolean get() = !disabled && enabled
 }
@@ -190,6 +192,36 @@ class AccountPool(
 
     fun account(providerId: String, uid: String): ProviderAccount? =
         lock.read { entries[keyOf(providerId, uid)]?.account }
+
+    /**
+     * 给升级前落盘的老账号补上 [ProviderAccount.phone]。
+     *
+     * phone 是后加的字段，老数据里没有；这些账号只有重新登录/刷新凭证才会重写，
+     * 否则用户在卡片上永远看不到手机号。这里在启动时按 provider 提供的解析器补一次，
+     * 只写「原本为空、且这次解出了值」的条目——已经有的不覆盖，解析不出的不写空串。
+     *
+     * 全程只读凭证、不发网络请求，失败一律忽略（补不齐只是少一行显示，不影响鉴权）。
+     *
+     * @return 实际补上的账号数
+     */
+    fun backfillPhone(resolver: (ProviderAccount) -> String): Int {
+        val pending = lock.read {
+            entries.values.filter { it.account.phone.isEmpty() }.map { it.account }
+        }
+        if (pending.isEmpty()) return 0
+        var filled = 0
+        for (account in pending) {
+            val phone = runCatching { resolver(account) }.getOrNull().orEmpty()
+            if (phone.isEmpty()) continue
+            val updated = account.copy(phone = phone)
+            lock.write {
+                entries[keyOf(account.providerId, account.uid)]?.account = updated
+            }
+            persistAccount(updated)
+            filled++
+        }
+        return filled
+    }
 
     /** [providerId] 为空时返回全部 provider 的账号。 */
     fun accounts(providerId: String? = null): List<ProviderAccount> = lock.read {
@@ -500,6 +532,7 @@ class AccountPool(
         disabled = entry.disabled,
         enabled = entry.enabled,
         priority = entry.priority,
+        phone = entry.account.phone,
     )
 
     private fun keyOf(providerId: String, uid: String) = "$providerId/$uid"

@@ -103,6 +103,17 @@ interface Provider {
      */
     val supportsCredentialRefresh: Boolean get() = false
 
+    /**
+     * 从已有凭证里解析登录手机号（或邮箱），仅用于账号卡片区分同供应商的多个号。
+     *
+     * 存在的意义是给老数据补字段：[ProviderAccount.phone] 是后加的，
+     * 升级前就落盘的账号没有它，重装/升级后不会自动重写，只能靠这里在加载时补上，
+     * 否则用户得把每个号重新登录一遍才看得到手机号。
+     *
+     * 返回空串表示拿不到（如国际站账号只有邮箱、或凭证里本就没有该信息）。
+     */
+    fun phoneOf(account: ProviderAccount): String = ""
+
     /** 模型目录；无账号或拉取失败时返回空列表。 */
     fun listModels(account: ProviderAccount?): ProviderModelCatalogView
 
@@ -147,7 +158,11 @@ interface Provider {
     fun transcribeAudio(account: ProviderAccount, request: AudioTranscriptionRequest): MediaCall<AudioTranscriptionResult> =
         MediaCall.Failure(501, "供应商 $displayName 不支持语音转写")
 
-    /** 预刷新凭证；返回新账号表示 token 发生轮换（调用方需原子写回）。 */
+    /**
+     * 预刷新凭证；返回新账号表示 token 发生轮换（调用方需原子写回）。
+     * null 通常表示无需刷新或无刷新凭证；WorkBuddy 的实际刷新失败会抛异常。
+     * 部分旧实现仍以 null 表示失败，调用方不能据此保证所有供应商都续期成功。
+     */
     fun refreshAccount(account: ProviderAccount, skewSeconds: Long): ProviderAccount? = null
 
     /**

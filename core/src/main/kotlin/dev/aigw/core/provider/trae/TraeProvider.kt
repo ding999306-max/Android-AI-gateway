@@ -46,6 +46,12 @@ class TraeProvider(
 
     override val id: String = ID
 
+    /** 老数据补手机号：优先 NonPlainTextMobile，谷歌号没有就退回邮箱。 */
+    override fun phoneOf(account: ProviderAccount): String {
+        val trae = runCatching { TraeAccount.parse(account.secret) }.getOrNull() ?: return ""
+        return trae.phone.ifEmpty { trae.email }
+    }
+
     /** 支持主动续期（闲置账号也定期轮换凭证，见 AutoRenew）。 */
     override val supportsCredentialRefresh: Boolean get() = true
 
@@ -526,7 +532,14 @@ class TraeProvider(
     }
 
     private fun toProviderAccount(account: TraeAccount): ProviderAccount =
-        ProviderAccount(id, account.uid, account.nickname, account.toJson().toString())
+        // 手机号优先；Trae 那批谷歌号 NonPlainTextMobile 是空的，退回邮箱当展示标识。
+        ProviderAccount(
+            id,
+            account.uid,
+            account.nickname,
+            account.toJson().toString(),
+            account.phone.ifEmpty { account.email },
+        )
 
     private fun parseOrNull(account: ProviderAccount): TraeAccount? =
         runCatching { TraeAccount.parse(account.secret) }.getOrNull()

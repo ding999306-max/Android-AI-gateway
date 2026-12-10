@@ -258,11 +258,16 @@ fun <T> PagedAccountList(
     }
     val visible = items.drop(currentPage * pageSize).take(pageSize)
 
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    Column(modifier = modifier) {
         visible.forEachIndexed { pageIndex, item ->
+            // 账号之间用分割线隔开：每张卡自己带边框和圆角，仅靠间距时上下边界
+            // 在长列表里容易糊成一片，加一条淡线后每个账号的起止位置一眼可见。
+            if (pageIndex > 0) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 10.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                )
+            }
             // 以 uid 建键：卡片内部的展开/编辑状态跟着账号走，而不是跟着列表位置走
             key(keyOf(item)) {
                 itemContent(pageIndex, item)

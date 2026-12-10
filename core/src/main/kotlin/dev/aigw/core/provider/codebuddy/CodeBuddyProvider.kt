@@ -74,6 +74,12 @@ class CodeBuddyProvider internal constructor(
     override val supportsCredentialRefresh: Boolean get() = true
 
     override val displayName: String = "WorkBuddy"
+
+    /** 老数据补手机号：直接拿凭证里的 accessToken 解 JWT，不请求上游。 */
+    override fun phoneOf(account: ProviderAccount): String {
+        val credential = parse(account) ?: return ""
+        return phoneOf(credential.accessToken)
+    }
     override val authKind: AuthKind = AuthKind.DEVICE_CODE
     override val capabilities: Set<ProviderCapability> = setOf(
         ProviderCapability.CREDIT_REFRESH,
@@ -972,6 +978,11 @@ class CodeBuddyProvider internal constructor(
     @Volatile
     private var lastRefreshFailedAt: Map<String, Long> = emptyMap()
 
+    /** 冷却期间保留原始失败原因，不能把「刷新失败」伪装成「无需刷新」。 */
+    private var lastRefreshFailureDetail: Map<String, String> = emptyMap()
+
+    private class CredentialRefreshException(message: String) : IllegalStateException(message)
+
     /** 连续刷新失败次数（按账号）：用于决定还要不要护着过期凭证，避免瞬时失败把账号弄成「失效」。 */
     private var refreshFailureStreak: Map<String, Int> = emptyMap()
 
@@ -990,23 +1001,27 @@ class CodeBuddyProvider internal constructor(
             }
             // 失败冷却：刷新失败后短时间内不再重打，否则 token 被吊销后会按请求频率轰炸端点。
             val failedAt = lastRefreshFailedAt[uid]
-            if (failedAt != null && nowSeconds - failedAt < REFRESH_COOLDOWN_SECONDS) return null
+            if (failedAt != null && nowSeconds - failedAt < REFRESH_COOLDOWN_SECONDS) {
+                throw CredentialRefreshException(
+                    "WorkBuddy 续期失败，冷却中：${lastRefreshFailureDetail[uid] ?: "请稍后重试"}",
+                )
+            }
             return try {
                 val (status, text) = postJson(
                     "${chatBase(credential)}$PATH_TOKEN_REFRESH",
                     credential,
-                    null,
+                    "{}",
                     refreshHeaders(credential),
                 )
-                if (status !in 200..299) return refreshFailed(uid, nowSeconds, "HTTP $status" + describeBody(text))
+                if (status !in 200..299) refreshFailed(uid, nowSeconds, "HTTP $status" + describeBody(text))
                 val data = refreshEnvelopeData(text)
-                    ?: return refreshFailed(uid, nowSeconds, "响应不是预期信封" + describeBody(text))
+                    ?: refreshFailed(uid, nowSeconds, "响应不是预期信封" + describeBody(text))
                 // 走 credentialOf 而不是逐字段 get("accessToken")：上游两个站点用过 camelCase 与
                 // snake_case 两套命名，只认 camelCase 时国际版的刷新会被误判成失败 → 冷却期内
                 // 继续用旧 token → 上游 401 → 账号被硬禁用（用户看到的「登录失效」）。
                 val parsed = credentialOf(data)
                 if (parsed.accessToken.isEmpty()) {
-                    return refreshFailed(uid, nowSeconds, "响应里没有 accessToken" + describeBody(text))
+                    refreshFailed(uid, nowSeconds, "响应里没有 accessToken" + describeBody(text))
                 }
                 val refreshed = credential.copy(
                     accessToken = parsed.accessToken,
@@ -1016,23 +1031,26 @@ class CodeBuddyProvider internal constructor(
                 )
                 lastRefreshed = lastRefreshed + (uid to refreshed)
                 if (lastRefreshFailedAt.containsKey(uid)) lastRefreshFailedAt = lastRefreshFailedAt - uid
+                if (lastRefreshFailureDetail.containsKey(uid)) lastRefreshFailureDetail = lastRefreshFailureDetail - uid
                 if (refreshFailureStreak.containsKey(uid)) refreshFailureStreak = refreshFailureStreak - uid
                 hooks.onVerbose("刷新凭证", text)
                 toProviderAccount(refreshed)
+            } catch (e: CredentialRefreshException) {
+                // 已记录过的 HTTP/业务失败直接上抛，不能在同一轮重复计数或重置冷却。
+                throw e
             } catch (e: Exception) {
                 refreshFailed(uid, nowSeconds, "异常：${e.message ?: e::class.simpleName}")
             }
         }
     }
 
-    /** 记录一次刷新失败并返回 null（调用方据此沿用旧凭证/除障）。 */
-    private fun refreshFailed(uid: String, nowSeconds: Long, detail: String): ProviderAccount? {
-        // 刷新失败从前是静默的（返回 null 而不抛异常），用户只看到「登录失效」却查不到原因；
-        // 这里把状态码与响应片段写进日志，排查时能直接看出是哪一侧的问题。
+    /** 记录一次失败并抛出；null 仅表示无需刷新，自动巡检才能正确统计失败和退避。 */
+    private fun refreshFailed(uid: String, nowSeconds: Long, detail: String): Nothing {
         hooks.onLog("WorkBuddy 刷新凭证失败（$uid）：$detail")
         lastRefreshFailedAt = lastRefreshFailedAt + (uid to nowSeconds)
+        lastRefreshFailureDetail = lastRefreshFailureDetail + (uid to detail)
         refreshFailureStreak = refreshFailureStreak + (uid to ((refreshFailureStreak[uid] ?: 0) + 1))
-        return null
+        throw CredentialRefreshException("WorkBuddy 续期失败：$detail")
     }
 
     /**
@@ -1253,7 +1271,8 @@ class CodeBuddyProvider internal constructor(
         body: String?,
         headers: Map<String, String>,
     ): Pair<Int, String> {
-        val conn = open(url, credential, body, headers)
+        // 即便没有请求体也必须是 POST，不能继承 open 的「null body -> GET」默认值。
+        val conn = open(url, credential, body, headers, method = "POST")
         return try {
             conn.responseCode to HttpSupport.readBody(conn)
         } finally {
@@ -1477,7 +1496,23 @@ class CodeBuddyProvider internal constructor(
         val uid = credential.uid.ifEmpty {
             "codebuddy-" + credential.accessToken.hashCode().toUInt().toString(16)
         }
-        return ProviderAccount(id, uid, credential.nickname, secret)
+        // 手机号直接来自 accessToken 的 JWT：Keycloak 把登录名放在 preferred_username 里，
+        // 国内站登录名就是手机号（国际站是邮箱）。不需要额外请求任何接口。
+        return ProviderAccount(id, uid, credential.nickname, secret, phoneOf(credential.accessToken))
+    }
+
+    /**
+     * 从 accessToken 解出登录手机号。
+     *
+     * 只认「纯数字且长度像手机号」的 preferred_username：国际站该字段是邮箱，
+     * 硬塞进手机号位会让卡片显示成邮箱，不如留空交给展示层回退。
+     */
+    private fun phoneOf(accessToken: String): String {
+        val username = jwtClaim(accessToken, "preferred_username").trim()
+        val digits = username.filter { it.isDigit() }
+        val looksLikePhone = username.length == digits.length &&
+            (digits.length == 11 && digits.startsWith("1"))
+        return if (looksLikePhone) digits else ""
     }
 
     private fun envelopeData(body: String): JsonObject? {

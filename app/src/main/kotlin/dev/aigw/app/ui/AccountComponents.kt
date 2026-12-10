@@ -51,6 +51,15 @@ fun AccountTitleColumn(
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
         )
+        // 同供应商常挂好几个号，昵称又常是随机串（NK6943267 / IJI IRWR），
+        // 光看昵称分不清是哪个号，所以把登录手机号（或邮箱）单独一行显示。
+        if (account.phone.isNotEmpty()) {
+            Text(
+                text = account.phone,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Text(
             text = accountStatusText(account),
             style = MaterialTheme.typography.bodySmall,
@@ -223,6 +232,16 @@ fun AccountCardShell(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                // 手机号/邮箱始终显示：昵称多是随机串，没有它分不清同供应商的几个号。
+                if (account.phone.isNotEmpty()) {
+                    Text(
+                        text = account.phone,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 // 正常账号不占一行副标题：列表要能一眼扫完，异常才需要额外解释
                 if (!account.usable) {
                     Text(

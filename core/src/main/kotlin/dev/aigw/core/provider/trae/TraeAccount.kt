@@ -23,6 +23,10 @@ data class TraeAccount(
     val domain: String = TraeConstants.REGION_CN,
     /** 鉴权 host；空串时由 [TraeAuthClient] 按区域补上该区域的 OAuth host。 */
     val apiHost: String = "",
+    /** 登录手机号，来自 GetUserInfo 的 NonPlainTextMobile；谷歌号通常为空。 */
+    val phone: String = "",
+    /** 登录邮箱，来自 GetUserInfo 的 NonPlainTextEmail；手机号缺失时用它区分账号。 */
+    val email: String = "",
 ) {
     fun needsRefresh(withinSeconds: Long, nowSeconds: Long): Boolean =
         expiresAt <= 0L || nowSeconds + withinSeconds >= expiresAt
@@ -30,11 +34,19 @@ data class TraeAccount(
     fun withTokens(accessToken: String, refreshToken: String, expiresAt: Long): TraeAccount =
         copy(accessToken = accessToken, refreshToken = refreshToken, expiresAt = expiresAt)
 
-    fun withIdentity(uid: String, nickname: String, enterpriseId: String): TraeAccount =
+    fun withIdentity(
+        uid: String,
+        nickname: String,
+        enterpriseId: String,
+        phone: String = "",
+        email: String = "",
+    ): TraeAccount =
         copy(
             uid = uid.ifEmpty { this.uid },
             nickname = nickname.ifEmpty { this.nickname },
             enterpriseId = enterpriseId.ifEmpty { this.enterpriseId },
+            phone = phone.ifEmpty { this.phone },
+            email = email.ifEmpty { this.email },
         )
 
     /** 落盘格式（嵌套形，与登录脚本产出保持一致）。 */
@@ -52,6 +64,8 @@ data class TraeAccount(
             addProperty("uid", uid)
             addProperty("enterpriseId", enterpriseId)
             addProperty("nickname", nickname)
+            if (phone.isNotEmpty()) addProperty("phone", phone)
+            if (email.isNotEmpty()) addProperty("email", email)
         }
         return JsonObject().apply {
             add("auth", auth)
@@ -81,6 +95,8 @@ data class TraeAccount(
                 deviceId = auth.str("deviceId"),
                 domain = auth.str("domain").ifEmpty { TraeConstants.REGION_CN },
                 apiHost = auth.str("apiHost"),
+                phone = account.str("phone"),
+                email = account.str("email"),
             )
         }
     }

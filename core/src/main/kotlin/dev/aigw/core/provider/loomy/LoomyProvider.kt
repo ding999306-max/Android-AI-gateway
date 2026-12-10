@@ -52,6 +52,10 @@ class LoomyProvider(
 ) : Provider, SmsLoginSupport, dev.aigw.core.provider.ConversationalTranscriber {
 
     override val id: String = ID
+
+    /** 老数据补手机号：Loomy 的凭证里本来就存着登录手机号。 */
+    override fun phoneOf(account: ProviderAccount): String =
+        runCatching { LoomyAccount.parse(account.secret) }.getOrNull()?.phone.orEmpty()
     override val displayName: String = "Loomy"
     override val authKind: AuthKind = AuthKind.SMS_CODE
     override val capabilities: Set<ProviderCapability> =
@@ -463,7 +467,8 @@ class LoomyProvider(
     }
 
     private fun toProviderAccount(account: LoomyAccount): ProviderAccount =
-        ProviderAccount(id, account.uid, account.nickname, account.toJson().toString())
+        // Loomy 的登录手机号本来就在凭证里，直接带上去给卡片展示（区分多个号）。
+        ProviderAccount(id, account.uid, account.nickname, account.toJson().toString(), account.phone)
 
     private fun parseOrNull(account: ProviderAccount): LoomyAccount? =
         runCatching { LoomyAccount.parse(account.secret) }.getOrNull()

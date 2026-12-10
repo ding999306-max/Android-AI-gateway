@@ -82,6 +82,9 @@ object AccountTransfer {
                     uid = uid,
                     nickname = item.stringOrNull("nickname").orEmpty(),
                     secret = secret,
+                    // 导入时带上手机号，否则账号迁移后卡片上的区分标识会丢；
+                    // 旧导出文件没有该字段，读成空串由展示层回退。
+                    phone = item.stringOrNull("phone").orEmpty(),
                 ),
             )
         }

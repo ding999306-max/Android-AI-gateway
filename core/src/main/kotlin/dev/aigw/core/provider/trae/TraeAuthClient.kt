@@ -95,6 +95,10 @@ class TraeAuthClient(private val version: TraeVersion) {
             uid = result.str("UserID"),
             nickname = result.str("ScreenName"),
             enterpriseId = result.str("EnterpriseID"),
+            // 实测响应里这两个字段都有，但谷歌登录的号 NonPlainTextMobile 是空串，
+            // 所以卡片展示要按「手机号 → 邮箱 → uid」的顺序回退。
+            phone = result.str("NonPlainTextMobile"),
+            email = result.str("NonPlainTextEmail"),
         )
     }
 

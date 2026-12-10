@@ -111,14 +111,14 @@ class ActionCredentialRefreshTest {
     }
 
     @Test
-    fun `单账号动作触发一次保鲜`() {
+    fun `单账号动作与成功后的额度查询都按需保鲜`() {
         val provider = RefreshProvider(refreshResult = { null })
         val engine = engineWith(provider)
         engine.pool.upsert(ProviderAccount("refresh", "u1", "账号1", "old-secret"))
 
         engine.performAction("refresh", "u1", "checkin")
 
-        assertEquals(1, provider.refreshCalls.get(), "单账号动作应先保鲜一次")
+        assertEquals(2, provider.refreshCalls.get(), "动作前保鲜，成功后查询额度也独立检查有效期")
     }
 
     @Test
@@ -134,6 +134,6 @@ class ActionCredentialRefreshTest {
 
         assertEquals(3, results.size)
         assertTrue(results.all { it.ok }, "批量动作应全部成功")
-        assertEquals(3, provider.refreshCalls.get(), "批量路径每个账号都应触发一次保鲜")
+        assertEquals(6, provider.refreshCalls.get(), "每个账号的动作与后续额度查询都应按需保鲜")
     }
 }
