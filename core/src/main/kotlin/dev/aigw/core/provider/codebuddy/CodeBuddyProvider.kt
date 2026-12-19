@@ -1198,7 +1198,11 @@ class CodeBuddyProvider internal constructor(
         if (obj.get("code")?.asLong != 0L) {
             throw IllegalStateException("模型接口 code=${obj.get("code")}" + describeBody(text))
         }
-        return parseModelsCatalog(obj.objOrNull("data") ?: return emptyList())
+        // 国内站目录里的 `auto` 是假选项：resolveModel 会把它当成官方 Auto（default-model），
+        // 但国内这条链路的上游不认该 service id，调用必报 400 `model [default-model] service info not found`。
+        // 国际站的 default-model 是官方 Auto 本身，保持原样，只在国内目录里摘掉它。
+        val excluded = if (regionOf(credential) == REGION_CN) setOf("auto") else emptySet()
+        return parseModelsCatalog(obj.objOrNull("data") ?: return emptyList(), excluded)
     }
 
     /**
@@ -1208,7 +1212,7 @@ class CodeBuddyProvider internal constructor(
      * `data.models[]` 是模型定义，`data.agents[name=cli].models` 是 CLI 可用的白名单，
      * 所以解析逻辑共用。
      */
-    internal fun parseModelsCatalog(data: JsonObject): List<ProviderModel> {
+    internal fun parseModelsCatalog(data: JsonObject, excludedIds: Set<String> = emptySet()): List<ProviderModel> {
         val cliIds = LinkedHashSet<String>()
         data.arrayOrNull("agents")?.forEach { element ->
             val agent = runCatching { element.asJsonObject }.getOrNull() ?: return@forEach
@@ -1222,6 +1226,7 @@ class CodeBuddyProvider internal constructor(
             val item = runCatching { element.asJsonObject }.getOrNull() ?: return@forEach
             val modelId = item.get("id")?.asString.orEmpty()
             if (modelId.isEmpty() || seen.contains(modelId)) return@forEach
+            if (modelId in excludedIds) return@forEach
             if (cliIds.isNotEmpty() && !cliIds.contains(modelId)) return@forEach
             if (item.get("disabled")?.asBoolean == true) return@forEach
             seen.add(modelId)

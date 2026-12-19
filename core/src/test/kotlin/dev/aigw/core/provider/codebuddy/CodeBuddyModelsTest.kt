@@ -66,6 +66,19 @@ class CodeBuddyModelsTest {
     }
 
     @Test
+    fun `国内目录按 excludedIds 摘掉 auto 假选项，其它模型不受影响`() {
+        val json = """
+            {"code": 0, "data": {"agents": [{"name": "cli", "models": ["auto", "hy4std", "default-model"]}],
+             "models": [{"id": "auto", "name": "Auto"}, {"id": "hy4std", "name": "Hy4Std"},
+                        {"id": "default-model", "name": "Official Auto"}]}}
+            """.trimIndent()
+        val data = com.google.gson.JsonParser.parseString(json).asJsonObject.getAsJsonObject("data")
+        assertEquals(listOf("hy4std", "default-model"), provider.parseModelsCatalog(data, setOf("auto")).map { it.id })
+        // 不传排除集合（国际目录）时行为不变
+        assertEquals(listOf("auto", "hy4std", "default-model"), provider.parseModelsCatalog(data).map { it.id })
+    }
+
+    @Test
     fun `白名单缺失时列出全部模型`() {
         val models = parse(
             """
