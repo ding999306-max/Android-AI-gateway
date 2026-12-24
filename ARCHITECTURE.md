@@ -296,6 +296,8 @@ Google 对同一个 refresh_token 的高频 token 换新有风控。0.1.53~0.1.5
 
 ### 讯飞 Loomy
 - **鉴权失败是 HTTP 200 + 业务码**（JSON 里 code 字段），不是 4xx。不做业务码判定会把错误 JSON 当正常回复透传。
+- **Loomy 2.0（2026-12-03 上线）起对话请求必须表明客户端身份**：`X-Loomy-Client: loomy-desktop/2.0.0`、`X-Loomy-Kernel: pi/1.4.0`、按账号派生的 `X-Loomy-Device-ID`（`desktop-<uuid>`，同账号固定不变）、`turnid` 与 `msgid` 同值；`Content-Type` 必须带 `charset=utf-8`（无 charset 上游按 GBK 解码，中文乱码）。0.9 时代的 `loomy-version` 对话请求已不再发送（账号/积分/模型接口仍保留该头，按存在性校验）。
+- **抬版本只改常量**：`LoomyConstants.CLIENT_ID_VALUE` / `KERNEL_VALUE`。上游没有公开的版本接口（`/api/v1/client/version`、`/api/v1/app/version`、`/api/v1/config`、`/api/v1/version` 实测全 404；`/api/v1/models` 无 token 只回 `100002 缺少 token`），因此不做自动协商/自动递增重试——等出现「身份被拒 + desc 明确提到版本号」的真实报文再按报文实现。
 
 ### 商汤小浣熊（raccoon）
 - 登录是网页回调：`/code/authorize?appname=Raccoon&redirect=<回调>`，回调带 `authorization_code`，再 `POST /api/web/auth/v1/login_with_authorization_code` 换 `access_token`(JWT)/`refresh_token`。

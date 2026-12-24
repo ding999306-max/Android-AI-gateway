@@ -85,6 +85,15 @@ object LoomyConstants {
     const val CLIENT_ID_HEADER = "X-Loomy-Client"
     const val CLIENT_ID_VALUE = "loomy-desktop/2.0.0"
 
+    // ⚠️ 抬版本只改这里（CLIENT_ID_VALUE，必要时连 KERNEL_VALUE）：上游哪天开始报「客户端/版本」
+    // 类业务码（desc 里出现 客户端 / client / 版本 / version / upgrade），大概率是它把门槛抬到
+    // 2.0.x，改这两个字面量重编一版即可。
+    // 为什么不写自动协商：上游没有版本接口（/api/v1/client/version、/app/version、/config、
+    // /version 全 404；/api/v1/models 无 token 只回 100002 缺少 token），自愈正则等于对没观测过的
+    // 报文凭空写防御；真出现身份被拒 + desc 带版本号的实例，再按真实报文做。
+    // 别误判：401/402、积分不足、「人机验证」（rewardVerification）与 404 模型不存在都不是
+    // 身份头问题，不要动常量。
+
     /** Loomy 2.0 的对话内核标识（官方默认内核 `pi/1.4.0`），仅对话请求携带。 */
     const val KERNEL_HEADER = "X-Loomy-Kernel"
     const val KERNEL_VALUE = "pi/1.4.0"
