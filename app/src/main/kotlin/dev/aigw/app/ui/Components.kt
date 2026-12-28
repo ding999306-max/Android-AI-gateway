@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -51,6 +52,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import dev.aigw.app.ui.theme.LocalAppColors
 import dev.aigw.app.ui.theme.LocalUiStyle
 import dev.aigw.app.ui.theme.UiStyle
+import dev.aigw.app.ui.theme.md3TonalIconColors
 import dev.aigw.core.pool.AccountStatus
 import dev.aigw.core.provider.CreditUnit
 
@@ -91,7 +95,9 @@ fun PageHeader(
     onTitleClick: (() -> Unit)? = null,
 ) {
     val gold = LocalAppColors.current.goldStart
-    val miuix = LocalUiStyle.current == UiStyle.Miuix
+    val style = LocalUiStyle.current
+    val miuix = style == UiStyle.Miuix
+    val md3 = style == UiStyle.Md3
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -110,9 +116,14 @@ fun PageHeader(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.headlineMedium,
-                    // HyperOS 的大标题是粗体无字距；黑金那套则是细体+字距的编辑排版
-                    fontWeight = if (miuix) FontWeight.Bold else FontWeight.Light,
-                    letterSpacing = if (miuix) 0.sp else 0.5.sp,
+                    // HyperOS 的大标题是粗体无字距；MD3 用官方 headline 的常规字重与零字距；
+                    // 黑金那套则是细体 + 字距的编辑排版
+                    fontWeight = when {
+                        miuix -> FontWeight.Bold
+                        md3 -> FontWeight.Normal
+                        else -> FontWeight.Light
+                    },
+                    letterSpacing = if (miuix || md3) 0.sp else 0.5.sp,
                     color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,
                     modifier = if (onTitleClick != null) {
@@ -123,8 +134,8 @@ fun PageHeader(
                 )
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    letterSpacing = if (miuix) 0.sp else 0.6.sp,
+                    style = if (md3) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
+                    letterSpacing = if (miuix || md3) 0.sp else 0.6.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                 )
@@ -136,11 +147,11 @@ fun PageHeader(
                 actions()
             }
         }
-        if (!miuix) {
+        if (!miuix && !md3) {
             Box(Modifier.size(width = 64.dp, height = 3.dp).background(gold))
         }
     }
-    if (!miuix) {
+    if (!miuix && !md3) {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
@@ -199,7 +210,8 @@ fun SectionCard(
     pressable: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val miuix = LocalUiStyle.current == UiStyle.Miuix
+    val style = LocalUiStyle.current
+    val miuix = style == UiStyle.Miuix
     val base = Modifier
         .fillMaxWidth()
         .then(if (enterIndex != null) Modifier.staggeredAppear(enterIndex) else Modifier)
@@ -208,6 +220,21 @@ fun SectionCard(
     if (miuix) {
         // HyperOS 的分组卡：圆角矩形、浅色填充、无描边，圆角由组件库自己画（squircle）
         top.yukonga.miuix.kmp.basic.Card(modifier = base, cornerRadius = 16.dp) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                content = content,
+            )
+        }
+        return
+    }
+    if (style == UiStyle.Md3) {
+        // Material 3 Filled Card：surfaceContainerHighest 填充 + 12dp 圆角（shape medium），无描边
+        Box(
+            modifier = base
+                .clip(MaterialTheme.shapes.medium)
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        ) {
             Column(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -329,16 +356,19 @@ private fun PagerChip(text: String, enabled: Boolean, onClick: () -> Unit) {
 @Composable
 fun StatusChip(running: Boolean) {
     val gold = LocalAppColors.current.goldStart
-    val miuix = LocalUiStyle.current == UiStyle.Miuix
+    val style = LocalUiStyle.current
+    val miuix = style == UiStyle.Miuix
+    val md3 = style == UiStyle.Md3
+    val shape = if (md3) MaterialTheme.shapes.small else CircleShape
     Row(
         modifier = Modifier
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surface)
+            .clip(shape)
+            .background(if (md3) Color.Transparent else MaterialTheme.colorScheme.surface)
             .then(
                 if (miuix) {
                     Modifier
                 } else {
-                    Modifier.border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                    Modifier.border(1.dp, MaterialTheme.colorScheme.outline, shape)
                 },
             )
             .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -377,18 +407,19 @@ fun StatCell(
     modifier: Modifier = Modifier,
     indicatorColor: Color = Color.Unspecified,
 ) {
+    val md3 = LocalUiStyle.current == UiStyle.Md3
     Column(modifier = modifier, horizontalAlignment = Alignment.Start) {
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
-            letterSpacing = 0.8.sp,
+            style = if (md3) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelSmall,
+            letterSpacing = if (md3) 0.sp else 0.8.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
         )
         Text(
             text = value,
             style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Light,
+            fontWeight = if (md3) FontWeight.Normal else FontWeight.Light,
             color = if (indicatorColor != Color.Unspecified) indicatorColor else MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             softWrap = false,
@@ -403,10 +434,14 @@ fun ChoiceChip(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val miuix = LocalUiStyle.current == UiStyle.Miuix
-    // Miuix 的分段控件是浅灰底选中态，不再用「黑底反白」那套
+    val style = LocalUiStyle.current
+    val miuix = style == UiStyle.Miuix
+    val md3 = style == UiStyle.Md3
+    // M3 Filter Chip 为 8dp 圆角；另两套是胶囊
+    val shape = if (md3) MaterialTheme.shapes.small else CircleShape
     val container by animateColorAsState(
         targetValue = when {
+            selected && md3 -> MaterialTheme.colorScheme.secondaryContainer
             selected && miuix -> MaterialTheme.colorScheme.primary
             selected -> MaterialTheme.colorScheme.onSurface
             else -> MaterialTheme.colorScheme.surface
@@ -415,20 +450,22 @@ fun ChoiceChip(
         label = "choiceContainer",
     )
     val content = when {
+        selected && md3 -> MaterialTheme.colorScheme.onSecondaryContainer
         selected && miuix -> MaterialTheme.colorScheme.onPrimary
         selected -> MaterialTheme.colorScheme.surface
+        md3 -> MaterialTheme.colorScheme.onSurfaceVariant
         else -> MaterialTheme.colorScheme.onSurface
     }
     Box(
         modifier = Modifier
             .pressScale()
-            .clip(CircleShape)
+            .clip(shape)
             .background(container)
             .then(
-                if (miuix && selected) {
+                if ((miuix || md3) && selected) {
                     Modifier
                 } else {
-                    Modifier.border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                    Modifier.border(1.dp, MaterialTheme.colorScheme.outline, shape)
                 },
             )
             .clickable(onClick = onClick)
@@ -471,20 +508,29 @@ fun AppSwitch(
 /** 可点击复制的地址条（首页与接入设置共用）。 */
 @Composable
 fun AddressTile(value: String, onCopy: () -> Unit) {
-    val miuix = LocalUiStyle.current == UiStyle.Miuix
+    val style = LocalUiStyle.current
+    val miuix = style == UiStyle.Miuix
+    val md3 = style == UiStyle.Md3
+    val shape = when {
+        md3 -> MaterialTheme.shapes.small
+        miuix -> RoundedCornerShape(12.dp)
+        else -> RoundedCornerShape(8.dp)
+    }
     Text(
         text = value,
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(if (miuix) 12.dp else 8.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clip(shape)
+            .background(
+                if (md3) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.surfaceVariant,
+            )
             .then(
-                if (miuix) {
+                if (miuix || md3) {
                     Modifier
                 } else {
-                    Modifier.border(1.dp, MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(8.dp))
+                    Modifier.border(1.dp, MaterialTheme.colorScheme.surfaceContainerHighest, shape)
                 },
             )
             .clickable(onClick = onCopy)
@@ -495,6 +541,16 @@ fun AddressTile(value: String, onCopy: () -> Unit) {
 /** 二级页面的返回按钮。 */
 @Composable
 fun BackButton(onBack: () -> Unit) {
+    if (LocalUiStyle.current == UiStyle.Md3) {
+        androidx.compose.material3.IconButton(onClick = onBack) {
+            Icon(
+                Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "返回",
+                tint = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        return
+    }
     Icon(
         Icons.AutoMirrored.Filled.ArrowBack,
         contentDescription = "返回",
@@ -521,6 +577,22 @@ fun OutlineActionButton(
         ) {
             Text(text = text, style = MaterialTheme.typography.labelLarge)
         }
+        return
+    }
+    if (LocalUiStyle.current == UiStyle.Md3) {
+        // Material 3 Outlined Button：全圆角胶囊 + 1dp 轮廓 + primary 文字
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            textAlign = TextAlign.Center,
+            modifier = modifier
+                .fillMaxWidth()
+                .clip(CircleShape)
+                .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                .clickable(onClick = onClick)
+                .padding(vertical = 12.dp),
+        )
         return
     }
     Text(
@@ -564,11 +636,12 @@ fun EmptyHint(
 /** 小灰大写小节标签（中文 · ENGLISH）。 */
 @Composable
 fun SectionLabel(text: String) {
+    val md3 = LocalUiStyle.current == UiStyle.Md3
     Text(
         text = text,
-        style = MaterialTheme.typography.labelMedium,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 1.2.sp,
+        style = if (md3) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelMedium,
+        fontWeight = if (md3) FontWeight.Medium else FontWeight.SemiBold,
+        letterSpacing = if (md3) 0.sp else 1.2.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 2.dp, top = 2.dp),
     )
@@ -578,6 +651,7 @@ fun SectionLabel(text: String) {
 @Composable
 fun SectionHeader(title: String, action: String? = null, onAction: (() -> Unit)? = null) {
     val goldText = LocalAppColors.current.goldText
+    val md3 = LocalUiStyle.current == UiStyle.Md3
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -585,16 +659,16 @@ fun SectionHeader(title: String, action: String? = null, onAction: (() -> Unit)?
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            letterSpacing = 1.2.sp,
+            style = if (md3) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelMedium,
+            fontWeight = if (md3) FontWeight.Medium else FontWeight.SemiBold,
+            letterSpacing = if (md3) 0.sp else 1.2.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
         if (action != null) {
             Text(
                 text = action,
-                style = MaterialTheme.typography.labelMedium,
+                style = if (md3) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelMedium,
                 color = goldText,
                 modifier = if (onAction != null) Modifier.clickable(onClick = onAction) else Modifier,
             )
@@ -606,23 +680,25 @@ fun SectionHeader(title: String, action: String? = null, onAction: (() -> Unit)?
 @Composable
 fun EditorialGroupHeader(index: String, title: String, meta: String? = null) {
     val gold = LocalAppColors.current.goldStart
-    val miuix = LocalUiStyle.current == UiStyle.Miuix
+    val style = LocalUiStyle.current
+    val miuix = style == UiStyle.Miuix
+    val md3 = style == UiStyle.Md3
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (!miuix) {
+        if (!miuix && !md3) {
             Box(Modifier.size(width = 4.dp, height = 15.dp).background(gold))
         }
         Text(
-            // HyperOS 的分组标题只有标题本身，不摆序号与英文对照
-            text = if (miuix) title else "$index / $title",
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (miuix) FontWeight.Medium else FontWeight.SemiBold,
-            letterSpacing = if (miuix) 0.sp else 1.2.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f).then(if (miuix) Modifier.padding(start = 4.dp) else Modifier),
+            // HyperOS / MD3 的分组标题只有标题本身，不摆序号与英文对照
+            text = if (md3) title.substringBefore(" · ") else if (miuix) title else "$index / $title",
+            style = if (md3) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelMedium,
+            fontWeight = if (miuix || md3) FontWeight.Medium else FontWeight.SemiBold,
+            letterSpacing = if (miuix || md3) 0.sp else 1.2.sp,
+            color = if (md3) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f).then(if (miuix || md3) Modifier.padding(start = 4.dp) else Modifier),
         )
         if (meta != null) {
             Text(meta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -652,7 +728,13 @@ fun ThinRatioBar(
         modifier = modifier
             .height(height)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            .background(
+                if (LocalUiStyle.current == UiStyle.Md3) {
+                    MaterialTheme.colorScheme.secondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHighest
+                },
+            ),
     ) {
         if (fraction != null) {
             Box(
@@ -981,5 +1063,135 @@ fun <T> MultiSelectSheet(
                 ) { Text(confirmLabel(selected.size)) }
             }
         }
+    }
+}
+
+/**
+ * MD3 列表项图标座：40dp 圆形 tonal 底 + 居中的图标。
+ *
+ * 色相按 [hueOffset] 从主题源色旋转而来，保证每项色相不同但同属一套色板；
+ * 明暗跟随当前背景亮度。容器/图标两个 tone 取自同一 HCT 色相的低色度调色板，
+ * 保证 pastel 观感与图标对比度（见 [md3TonalIconColors]）。
+ */
+@Composable
+fun Md3ListIcon(icon: ImageVector, hueOffset: Double, modifier: Modifier = Modifier) {
+    val seed = MaterialTheme.colorScheme.primary
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val (container, tint) = remember(seed, hueOffset, dark) {
+        md3TonalIconColors(seed, hueOffset, dark)
+    }
+    Box(
+        modifier = modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(container),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+    }
+}
+
+/**
+ * MD3 设置条目：独立填充卡片（shape large + surfaceContainerHighest），
+ * 左图标座 + 标题/副标题，可选尾部 meta 与 chevron。
+ *
+ * 这是「我的」页在 MD3 风格下的列表项：与黑金编辑式行（编号/金箭头/分隔线）
+ * 不同，按 M3 列表范式每条独立成卡，不用分隔线也不用编号。
+ */
+@Composable
+fun Md3SettingsItem(
+    icon: ImageVector,
+    hueOffset: Double,
+    title: String,
+    subtitle: String,
+    meta: String = "",
+    onClick: (() -> Unit)? = null,
+) {
+    val base = Modifier
+        .fillMaxWidth()
+        .clip(MaterialTheme.shapes.large)
+        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+    Row(
+        modifier = (if (onClick != null) base.clickable(onClick = onClick) else base)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Md3ListIcon(icon, hueOffset)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle.isNotEmpty()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (meta.isNotEmpty()) {
+            Text(
+                text = meta,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (onClick != null) {
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+/**
+ * MD3 开关条目：与 [Md3SettingsItem] 同一卡片样式，尾部换成 Switch。
+ */
+@Composable
+fun Md3SwitchItem(
+    icon: ImageVector,
+    hueOffset: Double,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Md3ListIcon(icon, hueOffset)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle.isNotEmpty()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        AppSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

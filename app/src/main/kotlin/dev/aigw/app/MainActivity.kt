@@ -97,6 +97,7 @@ import dev.aigw.app.ui.LocalBottomContentPadding
 import dev.aigw.app.ui.AppUiState
 import dev.aigw.app.ui.ApiSettingsScreen
 import dev.aigw.app.ui.CrashLogScreen
+import dev.aigw.app.ui.DiagnosticsScreen
 import dev.aigw.app.ui.AppViewModel
 import dev.aigw.app.ui.AppearanceThemeScreen
 import dev.aigw.app.ui.ThemeSettingsScreen
@@ -157,6 +158,12 @@ class MainActivity : ComponentActivity() {
                 appColors = AppColors(state.goldStart, state.goldEnd),
                 backgroundOverride = state.backgroundOverride,
                 uiStyle = state.uiStyle,
+                md3Seed = state.md3Seed,
+                md3Contrast = state.md3Contrast,
+                miuixKeyColor = state.miuixKeyColor,
+                miuixPaletteStyle = state.miuixPaletteStyle,
+                miuixColorSpec = state.miuixColorSpec,
+                miuixDynamicColor = state.miuixDynamicColor,
             ) {
                 AppRoot(vm, state)
             }
@@ -223,7 +230,9 @@ private fun AppRoot(viewModel: AppViewModel, state: AppUiState) {
             // 最新文件就是它。消费一次后不再自动跳，避免每次启动都堵在崩溃页。
             val latest = CrashReporter.list(context).firstOrNull()
             if (latest != null && CrashReporter.consumeAutoOpen(context, latest)) {
-                subPage = SubPage.CrashLog
+                // 直接落到反馈页：崩溃后用户真正要的是「把现场交给作者」，
+                // 反馈页里能看到崩溃堆栈，也一键能打包提交；单看堆栈还要自己找地方发。
+                subPage = SubPage.Diagnostics
             }
         }
     }
@@ -248,9 +257,10 @@ private fun AppRoot(viewModel: AppViewModel, state: AppUiState) {
         }
     }
 
-    // Miuix 风格自带 HyperOS 底栏，不再叠加悬浮玻璃栏（那套是为黑金风格做的）
+    // Miuix / MD3 各自有官方底栏，不再叠加悬浮玻璃栏（那套是为黑金风格做的）
     val miuix = state.uiStyle == UiStyle.Miuix
-    val floatingNav = state.floatingNavBar && !miuix
+    val md3 = state.uiStyle == UiStyle.Md3
+    val floatingNav = state.floatingNavBar && state.uiStyle == UiStyle.Default
     CompositionLocalProvider(LocalBottomContentPadding provides if (floatingNav) 78.dp else 0.dp) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -267,6 +277,12 @@ private fun AppRoot(viewModel: AppViewModel, state: AppUiState) {
                 })
             } else if (miuix) {
                 MiuixNavBar(tab, subPage, onSelect = { item ->
+                    subPage = null
+                    tab = item
+                    if (item == Tab.Models) viewModel.ensureModelsLoaded()
+                })
+            } else if (md3) {
+                Md3NavBar(tab, subPage, onSelect = { item ->
                     subPage = null
                     tab = item
                     if (item == Tab.Models) viewModel.ensureModelsLoaded()
@@ -371,6 +387,7 @@ private fun AppRoot(viewModel: AppViewModel, state: AppUiState) {
                 SubPage.ModelPricing -> ModelPricingScreen(state, viewModel) { subPage = null }
                 SubPage.RequestRewrite -> RequestRewriteScreen(state, viewModel) { subPage = null }
                 SubPage.CrashLog -> CrashLogScreen { subPage = null }
+                SubPage.Diagnostics -> DiagnosticsScreen(viewModel) { subPage = null }
                 null -> MainTabs(
                     viewModel = viewModel,
                     state = state,
@@ -513,6 +530,33 @@ private fun MiuixNavBar(tab: Tab, subPage: SubPage?, onSelect: (Tab) -> Unit) {
                 colors = NavigationBarDefaults.navigationBarItemColors(
                     unselectedContentColor = unselected,
                     selectedContentColor = primary,
+                ),
+            )
+        }
+    }
+}
+
+/**
+ * MD3 风格的底栏：按 Material 3 Navigation Bar 官方令牌渲染。
+ *
+ * 容器取 surfaceContainer，选中项用 secondaryContainer 指示器 + onSecondaryContainer 图标 +
+onSurface 文字，未选中为 onSurfaceVariant（均为 M3 默认色）。
+ */
+@Composable
+private fun Md3NavBar(tab: Tab, subPage: SubPage?, onSelect: (Tab) -> Unit) {
+    NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+        Tab.entries.forEach { item ->
+            NavigationBarItem(
+                selected = subPage == null && tab == item,
+                onClick = { onSelect(item) },
+                icon = { Icon(item.icon, contentDescription = item.label) },
+                label = { Text(item.label) },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 ),
             )
         }
