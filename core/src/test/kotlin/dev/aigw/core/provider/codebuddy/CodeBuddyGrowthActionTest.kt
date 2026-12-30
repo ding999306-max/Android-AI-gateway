@@ -33,17 +33,15 @@ class CodeBuddyGrowthActionTest {
     }
 
     @Test
-    fun `国际版账号不适用签到与成长中心`() {
+    fun `国际版账号适用签到但不适用成长中心`() {
         val global = account(
             """{"accessToken":"tok","uid":"g1","domain":"workbuddy.ai"}""",
         )
-        // 选目标时就该把它排掉，而不是跑完再报「国际版没有⋯」
-        for (action in listOf(ACTION_CHECKIN, ACTION_TASKS)) {
-            assertFalse(
-                provider.supportsAction(global, action),
-                "国际版没有签到/成长中心，不应进入批量：$action",
-            )
-        }
+        // 签到：国际版同样有 /v2/billing/meter/daily-checkin（实测 code=0 + 25 credit），
+        // 自动签到与批量签到都必须带上国际版账号。
+        assertTrue(provider.supportsAction(global, ACTION_CHECKIN), "国际版应当能签到")
+        // 成长中心：国际版没有验通过 /v2/activity/growth，选目标时就要排掉
+        assertFalse(provider.supportsAction(global, ACTION_TASKS), "国际版不应进入成长中心")
     }
 
     @Test

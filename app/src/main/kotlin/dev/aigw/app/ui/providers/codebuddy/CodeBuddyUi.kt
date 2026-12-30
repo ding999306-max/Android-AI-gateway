@@ -182,18 +182,20 @@ object CodeBuddyUi : ProviderUi {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                // 国际版（workbuddy.ai）没有签到制度与成长中心，只给国内账号渲染这两个入口
-                if (actions.regionOf(id, status.uid) != CodeBuddyProvider.REGION_GLOBAL) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ChoiceChip("签到", false) {
-                            actions.onAction(id, status.uid, ACTION_CHECKIN, JsonObject())
-                        }
+                // 签到两版都有（国际版每天 25 credit）；成长中心只在国内版存在，
+                // 所以国际版只渲染签到入口，不渲染成长中心与任务列表。
+                val globalRegion = actions.regionOf(id, status.uid) == CodeBuddyProvider.REGION_GLOBAL
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ChoiceChip("签到", false) {
+                        actions.onAction(id, status.uid, ACTION_CHECKIN, JsonObject())
+                    }
+                    if (!globalRegion) {
                         ChoiceChip("成长中心", false) {
                             actions.onAction(id, status.uid, ACTION_TASKS, JsonObject())
                         }
                     }
-                    TaskListSection(status, actions)
                 }
+                if (!globalRegion) TaskListSection(status, actions)
             },
         )
     }

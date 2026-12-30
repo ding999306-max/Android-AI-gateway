@@ -281,13 +281,15 @@ class CodeBuddyProvider internal constructor(
         action: String,
         payload: JsonObject,
     ): ProviderActionResult {
-        // 国际版（workbuddy.ai）没有签到制度与成长中心，这两个操作只对国内版有意义。
-        // 选目标时已由 [supportsAction] 排掉，这里只是兵底（防止直接调用绕过过滤）。
+        // 国际版（workbuddy.ai）**有**每日签到：实测 `POST /v2/billing/meter/daily-checkin`
+        // 返回 `code=0` 并发放 25 credit（「今天已签到」同样是 HTTP 400 + code 10001），
+        // 所以签到对两版都成立。成长中心（`/v2/activity/growth`）在国际版没有验通过，
+        // 仍只对国内版开放；选目标时已由 [supportsAction] 排掉。
         val credential = parse(account)
         if (credential != null && regionOf(credential) == REGION_GLOBAL) {
             return when (action) {
-                ACTION_CHECKIN, ACTION_TASKS ->
-                    ProviderActionResult.failure("国际版没有签到与成长中心")
+                ACTION_CHECKIN -> checkin(account)
+                ACTION_TASKS -> ProviderActionResult.failure("国际版没有成长中心")
                 else -> ProviderActionResult.unsupported(action)
             }
         }
@@ -832,13 +834,15 @@ class CodeBuddyProvider internal constructor(
     }
 
     /**
-     * 签到/成长中心只对国内个人账号存在：国际版没有这套体系，企业账号走企业额度口径。
-     * 批量选目标时就会把这两种排掉，不会跑完再报错。
+     * 签到两版都有（国际版每天 25 credit），成长中心只在国内版存在。
+     * 企业账号没有个人成长体系：签到与成长中心一并排掉，走企业额度口径。
+     * 批量选目标时就会把不适用的排掉，不会跑完再报错。
      */
     override fun supportsAction(account: ProviderAccount, action: String): Boolean {
         if (action != ACTION_CHECKIN && action != ACTION_TASKS) return true
         val credential = parse(account) ?: return true
-        if (regionOf(credential) == REGION_GLOBAL) return false
+        // 成长中心在国际版没有验证通过：仍然只对国内版开放；签到不受区域限制。
+        if (action == ACTION_TASKS && regionOf(credential) == REGION_GLOBAL) return false
         return credential.enterpriseId.isEmpty()
     }
 
